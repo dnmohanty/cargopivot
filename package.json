@@ -1,0 +1,10 @@
+{
+  "name": "cargopivot",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "dev:a2a": "pnpm --filter @cargopivot/a2a-server dev"
+  }
+}

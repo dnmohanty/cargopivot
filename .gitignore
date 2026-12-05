@@ -1,0 +1,9 @@
+node_modules/
+dist/
+build/
+.env
+.env.local
+.forge/
+coverage/
+*.log
+.DS_Store

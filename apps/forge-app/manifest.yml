@@ -1,0 +1,81 @@
+app:
+  runtime:
+    name: nodejs22.x
+  id: ari:cloud:ecosystem::app/dc7a5450-4640-4f65-8d38-ffdac1e7006d
+  compatibility:
+    jira:
+      required: true
+    confluence:
+      required: false
+
+modules:
+  rovo:agentConnector:
+    - key: cargopivot-agent
+      name: CargoPivot
+      description: Autonomous supply-chain disruption agent that computes
+        Pareto-optimal multi-modal freight reroutes, pauses for executive
+        approval, and executes Jira and Confluence recovery workflows.
+      icon: resource:agent-assets;cargopivot-icon.svg
+      productContexts:
+        - jira
+      conversationStarters:
+        - Analyze reroute options for this delayed shipment
+        - Compare split air-sea freight against SLA penalties
+      protocols:
+        agent2Agent:
+          version: "1.0"
+          jsonRpcTransport:
+            endpoint: cargopivot-a2a-endpoint
+            streaming: true
+
+  jira:issuePanel:
+    - key: cargopivot-panel
+      resource: panel-ui
+      resolver:
+        function: panel-resolver
+      render: native
+      title: CargoPivot Reroute Console
+      icon: resource:agent-assets;cargopivot-icon.svg
+
+  function:
+    - key: panel-resolver
+      handler: index.handler
+
+  endpoint:
+    - key: cargopivot-a2a-endpoint
+      remote: cargopivot-remote
+      route:
+        path: /a2a/json-rpc
+      auth:
+        appUserToken:
+          enabled: true
+        appSystemToken:
+          enabled: false
+
+remotes:
+  - key: cargopivot-remote
+    baseUrl: https://cargopivot-a2a.fly.dev
+    operations:
+      - compute
+      - fetch
+
+resources:
+  - key: panel-ui
+    path: src/ui/IssuePanel.tsx
+  - key: agent-assets
+    path: assets
+
+permissions:
+  scopes:
+    - read:app-user-token
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+    - read:confluence-content.all
+    - write:confluence-content
+    - read:confluence-space.summary
+    - read:graph:issue:jira
+    - read:graph:project:jira
+    - read:graph:user:atlassian
+    - read:graph:page:confluence
+    - storage:app

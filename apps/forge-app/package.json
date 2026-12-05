@@ -1,0 +1,21 @@
+{
+  "name": "@cargopivot/forge-app",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "echo ok"
+  },
+  "dependencies": {
+    "@forge/api": "^5.0.0",
+    "@forge/bridge": "^4.5.0",
+    "@forge/kvs": "^1.0.2",
+    "@forge/react": "^11.0.0",
+    "@forge/resolver": "^1.6.10",
+    "react": "^18.2.0"
+  },
+  "devDependencies": {
+    "@types/react": "^18.2.79",
+    "typescript": "^5.7.2"
+  }
+}
