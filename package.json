@@ -3,8 +3,9 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "typecheck": "pnpm -r typecheck",
-    "test": "pnpm -r test",
+    "build": "pnpm --filter @cargopivot/solver build && pnpm --filter @cargopivot/a2a-server build",
+    "typecheck": "pnpm --filter @cargopivot/solver build && pnpm -r typecheck",
+    "test": "pnpm --filter @cargopivot/solver build && pnpm -r test",
     "dev:a2a": "pnpm --filter @cargopivot/a2a-server dev"
   }
 }
