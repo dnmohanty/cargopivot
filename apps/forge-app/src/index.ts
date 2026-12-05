@@ -1,4 +1,22 @@
 import Resolver from "@forge/resolver";
+import { solveReroutePlans } from "@cargopivot/solver";
+import { resetRotterdamScenario, seedRotterdamScenario } from "./actions/seeder";
+import {
+  getDemoSeedState,
+  getKvsPolicyTables,
+  getLockedDecision,
+  updateKvsLanePerUnitCents
+} from "./context/policyStore";
+import { loadForgeDisruptionContext } from "./context/restFallback";
+
+interface ForgeResolverContext {
+  cloudId?: string;
+  accountId?: string;
+  extension?: {
+    issue?: { key?: string; id?: string };
+    project?: { key?: string; id?: string };
+  };
+}
 
 const resolver = new Resolver();
 
@@ -6,8 +24,75 @@ resolver.define("getBootstrapStatus", async () => {
   return {
     app: "CargoPivot",
     ready: true,
-    phase: 1
+    phase: 4
   };
+});
+
+resolver.define("getPanelState", async (req) => {
+  const ctx = (req.context ?? {}) as ForgeResolverContext;
+  const issueKey = ctx.extension?.issue?.key ?? "";
+  const projectKey = ctx.extension?.project?.key ?? issueKey.split("-")[0] ?? "";
+  const [seedState, lockedDecision, kvsPolicies] = await Promise.all([
+    getDemoSeedState(),
+    issueKey ? getLockedDecision(issueKey) : Promise.resolve(null),
+    getKvsPolicyTables()
+  ]);
+
+  return {
+    issueKey,
+    projectKey,
+    seedState,
+    lockedDecision,
+    kvsPolicies
+  };
+});
+
+resolver.define("seedDemoScenario", async (req) => {
+  const ctx = (req.context ?? {}) as ForgeResolverContext;
+  const payload = (req.payload ?? {}) as { projectKey?: string };
+  const projectKey =
+    payload.projectKey ??
+    ctx.extension?.project?.key ??
+    ctx.extension?.issue?.key?.split("-")[0] ??
+    "";
+
+  if (!projectKey) {
+    throw new Error("Could not determine Jira project key for demo seeding");
+  }
+
+  return seedRotterdamScenario(projectKey);
+});
+
+resolver.define("resetDemoScenario", async () => {
+  return resetRotterdamScenario();
+});
+
+resolver.define("analyzeCurrentIssue", async (req) => {
+  const ctx = (req.context ?? {}) as ForgeResolverContext;
+  const payload = (req.payload ?? {}) as { issueKey?: string };
+  const cloudId = ctx.cloudId ?? "";
+  const issueKey = payload.issueKey ?? ctx.extension?.issue?.key ?? "CP-101";
+
+  const loaded = await loadForgeDisruptionContext(cloudId, issueKey);
+  const solved = solveReroutePlans(loaded.disruption);
+  const lockedDecision = await getLockedDecision(issueKey);
+
+  return {
+    context: loaded,
+    solved,
+    lockedDecision
+  };
+});
+
+resolver.define("updateKvsLaneRate", async (req) => {
+  const payload = (req.payload ?? {}) as {
+    laneId?: string;
+    perUnitCents?: number;
+  };
+  if (!payload.laneId || typeof payload.perUnitCents !== "number") {
+    throw new Error("laneId and numeric perUnitCents are required");
+  }
+  return updateKvsLanePerUnitCents(payload.laneId, Math.round(payload.perUnitCents));
 });
 
 export const handler = resolver.getDefinitions();

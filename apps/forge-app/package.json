@@ -4,9 +4,10 @@
   "private": true,
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "echo ok"
+    "test": "vitest run"
   },
   "dependencies": {
+    "@cargopivot/solver": "workspace:*",
     "@forge/api": "^5.0.0",
     "@forge/bridge": "^4.5.0",
     "@forge/kvs": "^1.0.2",
@@ -16,6 +17,7 @@
   },
   "devDependencies": {
     "@types/react": "^18.2.79",
-    "typescript": "^5.7.2"
+    "typescript": "^5.7.2",
+    "vitest": "^3.0.0"
   }
 }
