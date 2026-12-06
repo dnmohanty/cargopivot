@@ -1,7 +1,9 @@
 import Resolver from "@forge/resolver";
 import { solveReroutePlans } from "@cargopivot/solver";
+import { executeForgeRecoveryPlan } from "./actions/executor";
 import { resetRotterdamScenario, seedRotterdamScenario } from "./actions/seeder";
 import {
+  clearLockedDecision,
   getDemoSeedState,
   getKvsPolicyTables,
   getLockedDecision,
@@ -24,7 +26,7 @@ resolver.define("getBootstrapStatus", async () => {
   return {
     app: "CargoPivot",
     ready: true,
-    phase: 4
+    phase: 5
   };
 });
 
@@ -82,6 +84,55 @@ resolver.define("analyzeCurrentIssue", async (req) => {
     solved,
     lockedDecision
   };
+});
+
+resolver.define("approveAndExecutePlan", async (req) => {
+  const ctx = (req.context ?? {}) as ForgeResolverContext;
+  const payload = (req.payload ?? {}) as {
+    issueKey?: string;
+    planId?: string;
+  };
+  const cloudId = ctx.cloudId ?? "";
+  const accountId = ctx.accountId ?? "unknown-user";
+  const issueKey = payload.issueKey ?? ctx.extension?.issue?.key ?? "";
+
+  if (!issueKey || !payload.planId) {
+    throw new Error("issueKey and planId are required for approval execution");
+  }
+
+  const loaded = await loadForgeDisruptionContext(cloudId, issueKey);
+  const solved = solveReroutePlans(loaded.disruption);
+  const selectedPlan = solved.topOptions.find((opt) => opt.id === payload.planId);
+
+  if (!selectedPlan) {
+    throw new Error("Requested plan is no longer in the live Pareto frontier; please re-run analysis");
+  }
+
+  const execution = await executeForgeRecoveryPlan({
+    issueKey,
+    projectKey: loaded.projectKey,
+    accountId,
+    disruption: loaded.disruption,
+    plan: selectedPlan
+  });
+
+  return {
+    context: loaded,
+    solved,
+    execution,
+    lockedDecision: execution.lockedDecision
+  };
+});
+
+resolver.define("unlockIssueDecision", async (req) => {
+  const ctx = (req.context ?? {}) as ForgeResolverContext;
+  const payload = (req.payload ?? {}) as { issueKey?: string };
+  const issueKey = payload.issueKey ?? ctx.extension?.issue?.key ?? "";
+  if (!issueKey) {
+    throw new Error("issueKey is required to unlock decision");
+  }
+  await clearLockedDecision(issueKey);
+  return { unlocked: true, issueKey };
 });
 
 resolver.define("updateKvsLaneRate", async (req) => {
