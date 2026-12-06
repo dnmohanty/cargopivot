@@ -85,6 +85,7 @@ export async function emitArtifactUpdate(
         artifactUpdate: {
           taskId: params.taskId,
           contextId: params.contextId,
+          lastChunk: true,
           artifact: params.artifact
         }
       }

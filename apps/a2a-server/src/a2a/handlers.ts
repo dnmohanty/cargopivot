@@ -258,6 +258,7 @@ async function runApprovalTurn(
   ctx.store.transition(record, "TASK_STATE_WORKING");
 
   if (sink) {
+    await emitInitialTask(sink, rpcId, ctx.store.toA2ATask(record));
     const execStart = buildCollapsedSection(
       `Executing Option ${selected.optionLabel}: ${selected.title}`,
       [
@@ -292,6 +293,7 @@ async function runApprovalTurn(
     }
   );
 
+  console.log(`[a2a] executed issue=${record.issueKey} option=${selected.optionLabel} subtasks=${execution.createdSubtasks.map((s) => s.key).join(",")} reused=${execution.reusedExistingExecution} hasToken=${Boolean(ctx.userOAuthToken)}`);
   record.approvedPlan = selected;
   record.execution = execution;
   ctx.store.recordIdempotency(ctx.fit.cloudId, idempotencyKey, record.taskId);
