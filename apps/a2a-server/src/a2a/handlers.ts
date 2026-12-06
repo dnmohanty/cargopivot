@@ -342,9 +342,10 @@ export async function handleMessageTurn(
     parts: [{ text: userText || "Analyze disruption" }]
   };
 
-  const existingActive = incomingContextId
-    ? ctx.store.getActiveTask(ctx.fit.cloudId, ctx.fit.userAccountId, contextId)
-    : undefined;
+  const incomingTaskId = req.params?.message?.taskId;
+  const existingActive =
+    (incomingTaskId ? ctx.store.getTaskById(ctx.fit.cloudId, ctx.fit.userAccountId, incomingTaskId) : undefined) ??
+    (incomingContextId ? ctx.store.getActiveTask(ctx.fit.cloudId, ctx.fit.userAccountId, contextId) : undefined);
 
   if (existingActive && existingActive.state === "TASK_STATE_INPUT_REQUIRED") {
     existingActive.history.push(userMessage);

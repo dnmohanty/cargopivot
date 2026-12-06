@@ -158,8 +158,8 @@ describe("CargoPivot A2A 1.0 server", () => {
       })
     });
     expect(getTaskRes.status).toBe(200);
-    const getBody = (await getTaskRes.json()) as { result: { task: { status: { state: string } } } };
-    expect(getBody.result.task.status.state).toBe("TASK_STATE_COMPLETED");
+    const getBody = (await getTaskRes.json()) as { result: { status: { state: string } } };
+    expect(getBody.result.status.state).toBe("TASK_STATE_COMPLETED");
   });
 
   it("enforces strict per-user task isolation on tasks/get and tasks/cancel", async () => {
@@ -220,9 +220,9 @@ describe("CargoPivot A2A 1.0 server", () => {
     });
     expect(ownerCancelRes.status).toBe(200);
     const canceled = (await ownerCancelRes.json()) as {
-      result: { task: { status: { state: string } } };
+      result: { status: { state: string } };
     };
-    expect(canceled.result.task.status.state).toBe("TASK_STATE_CANCELED");
+    expect(canceled.result.status.state).toBe("TASK_STATE_CANCELED");
   });
 
   it("stays in input-required when user sends an ambiguous reply", async () => {

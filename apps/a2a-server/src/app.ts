@@ -98,7 +98,7 @@ export function createA2AApp(config: AppConfig): Hono {
       if (outcome.error) {
         return c.json({ jsonrpc: "2.0", id: body.id, error: outcome.error }, 404);
       }
-      return c.json({ jsonrpc: "2.0", id: body.id, result: { task: outcome.task } });
+      return c.json({ jsonrpc: "2.0", id: body.id, result: outcome.task });
     }
 
     if (body.method === "tasks/cancel" || body.method === "CancelTask") {
@@ -106,7 +106,7 @@ export function createA2AApp(config: AppConfig): Hono {
       if (outcome.error) {
         return c.json({ jsonrpc: "2.0", id: body.id, error: outcome.error }, 404);
       }
-      return c.json({ jsonrpc: "2.0", id: body.id, result: { task: outcome.task } });
+      return c.json({ jsonrpc: "2.0", id: body.id, result: outcome.task });
     }
 
     if (body.method === "message/stream" || body.method === "SendStreamingMessage") {

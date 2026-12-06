@@ -122,6 +122,10 @@ function parseDependencyMeta(
   };
 }
 
+function apiOrigin(baseUrl: string): string {
+  return baseUrl.replace(/\/ex\/(?:jira|confluence)\/[^/]+.*$/, "").replace(/\/$/, "");
+}
+
 function buildHeaders(token: string): Record<string, string> {
   return {
     Authorization: `Bearer ${token}`,
@@ -158,7 +162,7 @@ async function queryTeamworkGraphNeighbors(
   `;
 
   try {
-    const res = await fetchWithBackoff(`${auth.apiBaseUrl}/gateway/api/graphql`, {
+    const res = await fetchWithBackoff(`${apiOrigin(auth.apiBaseUrl)}/gateway/api/graphql`, {
       method: "POST",
       headers: buildHeaders(auth.userOAuthToken),
       body: JSON.stringify({
@@ -221,7 +225,7 @@ async function fetchConfluencePolicies(
     return { lanes: [], slaRules: [], citations: [] };
   }
 
-  const base = `${auth.apiBaseUrl}/ex/confluence/${auth.cloudId}/wiki`;
+  const base = `${apiOrigin(auth.apiBaseUrl)}/ex/confluence/${auth.cloudId}/wiki`;
   const headers = buildHeaders(auth.userOAuthToken);
   const cql = encodeURIComponent(
     'type = "page" AND (title ~ "Carrier Rate Card" OR title ~ "SLA Penalty" OR title ~ "Tariff Rules")'
@@ -351,7 +355,7 @@ export class LiveAtlassianBridge implements AtlassianBridge {
       };
     }
 
-    const jiraBase = `${auth.apiBaseUrl}/ex/jira/${auth.cloudId}/rest/api/3`;
+    const jiraBase = `${apiOrigin(auth.apiBaseUrl)}/ex/jira/${auth.cloudId}/rest/api/3`;
     const headers = buildHeaders(auth.userOAuthToken);
     const notes: string[] = [];
 
@@ -532,7 +536,7 @@ export class LiveAtlassianBridge implements AtlassianBridge {
       };
     }
 
-    const jiraBase = `${auth.apiBaseUrl}/ex/jira/${auth.cloudId}/rest/api/3`;
+    const jiraBase = `${apiOrigin(auth.apiBaseUrl)}/ex/jira/${auth.cloudId}/rest/api/3`;
     const headers = buildHeaders(auth.userOAuthToken);
 
     const existingJql = encodeURIComponent(`labels = "${params.idempotencyKey}"`);
@@ -678,7 +682,7 @@ export class LiveAtlassianBridge implements AtlassianBridge {
       return { status: "SKIPPED_NO_CONFLUENCE" };
     }
 
-    const confBase = `${auth.apiBaseUrl}/ex/confluence/${auth.cloudId}/wiki`;
+    const confBase = `${apiOrigin(auth.apiBaseUrl)}/ex/confluence/${auth.cloudId}/wiki`;
     const headers = buildHeaders(auth.userOAuthToken);
 
     try {
