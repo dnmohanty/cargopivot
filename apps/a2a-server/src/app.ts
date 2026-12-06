@@ -55,7 +55,11 @@ export function createA2AApp(config: AppConfig): Hono {
           c.req.header("authorization"),
           config.expectedAppId
         );
-      } catch {
+      } catch (err) {
+        console.error(
+          "[a2a] FIT verification failed:",
+          err instanceof Error ? err.message : String(err)
+        );
         return c.json(
           {
             jsonrpc: "2.0",
@@ -71,6 +75,7 @@ export function createA2AApp(config: AppConfig): Hono {
     try {
       body = (await c.req.json()) as JsonRpcRequest;
     } catch {
+      console.error("[a2a] Invalid JSON-RPC body");
       return c.json(
         {
           jsonrpc: "2.0",
@@ -80,6 +85,10 @@ export function createA2AApp(config: AppConfig): Hono {
         400
       );
     }
+
+    console.log(
+      `[a2a] method=${body.method} id=${String(body.id ?? "null")} cloudId=${fit.cloudId}`
+    );
 
     const userOAuthToken = c.req.header("x-forge-oauth-user");
     const execCtx = { fit, userOAuthToken, store, bridge };
@@ -106,6 +115,7 @@ export function createA2AApp(config: AppConfig): Hono {
           await handleMessageTurn(execCtx, body, stream);
         } catch (err) {
           const message = err instanceof Error ? err.message : "Internal agent error";
+          console.error("[a2a] stream handler error:", message);
           await stream.writeSSE({
             data: JSON.stringify({
               jsonrpc: "2.0",
@@ -127,6 +137,7 @@ export function createA2AApp(config: AppConfig): Hono {
         });
       } catch (err) {
         const message = err instanceof Error ? err.message : "Internal agent error";
+        console.error("[a2a] sync handler error:", message);
         return c.json(
           { jsonrpc: "2.0", id: body.id, error: { code: -32000, message } },
           409

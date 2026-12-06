@@ -16,18 +16,44 @@ export interface VerifiedFitContext {
   icLabel?: string;
 }
 
+interface FitInstallationContext {
+  name?: string;
+  apiBaseUrl?: string;
+  contextAri?: string;
+  cloudId?: string;
+}
+
 interface RawFitClaims extends JWTPayload {
   principal?: string;
+  actorAccountId?: string;
   icLabel?: string;
   app?: {
     id?: string;
     apiBaseUrl?: string;
     installationId?: string;
+    installation?: {
+      id?: string;
+      contexts?: FitInstallationContext[];
+    };
   };
   context?: {
     cloudId?: string;
     accountId?: string;
   };
+}
+
+function extractCloudIdFromContext(ctx?: FitInstallationContext): string {
+  if (!ctx) return "";
+  if (ctx.cloudId) return ctx.cloudId;
+  if (ctx.contextAri) {
+    const ariMatch = ctx.contextAri.match(/site\/([^/]+)$/);
+    if (ariMatch?.[1]) return ariMatch[1];
+  }
+  if (ctx.apiBaseUrl) {
+    const urlMatch = ctx.apiBaseUrl.match(/\/ex\/(?:jira|confluence)\/([^/]+)/);
+    if (urlMatch?.[1]) return urlMatch[1];
+  }
+  return "";
 }
 
 export async function verifyForgeInvocationToken(
@@ -49,10 +75,19 @@ export async function verifyForgeInvocationToken(
 
   const claims = payload as RawFitClaims;
   const appId = claims.app?.id ?? "";
-  const apiBaseUrl = claims.app?.apiBaseUrl ?? "";
-  const installationId = claims.app?.installationId ?? "";
-  const cloudId = claims.context?.cloudId ?? "";
-  const userAccountId = claims.principal ?? claims.context?.accountId ?? "";
+  const installContexts = claims.app?.installation?.contexts ?? [];
+  const primaryCtx =
+    installContexts.find((c) => c.name?.toLowerCase() === "jira") ??
+    installContexts.find((c) => Boolean(c.apiBaseUrl)) ??
+    installContexts[0];
+
+  const apiBaseUrl = claims.app?.apiBaseUrl ?? primaryCtx?.apiBaseUrl ?? "";
+  const installationId =
+    claims.app?.installationId ?? claims.app?.installation?.id ?? "";
+  const cloudId =
+    claims.context?.cloudId ?? extractCloudIdFromContext(primaryCtx);
+  const userAccountId =
+    claims.principal ?? claims.actorAccountId ?? claims.context?.accountId ?? "";
   const icLabel = claims.icLabel;
 
   if (!appId || appId !== expectedAppId) {
@@ -60,7 +95,9 @@ export async function verifyForgeInvocationToken(
   }
 
   if (!cloudId || !apiBaseUrl) {
-    throw new Error("Missing tenant context in FIT");
+    throw new Error(
+      `Missing tenant context in FIT (cloudId=${Boolean(cloudId)}, apiBaseUrl=${Boolean(apiBaseUrl)}, contexts=${installContexts.length})`
+    );
   }
 
   if (icLabel !== undefined && !IC_LABEL_PATTERN.test(icLabel)) {
