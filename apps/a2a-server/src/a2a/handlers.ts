@@ -108,7 +108,7 @@ function buildExecutionArtifact(summary: ExecutionSummary): A2AArtifact {
           approvedPlanTitle: summary.approvedPlanTitle,
           createdSubtasks: summary.createdSubtasks,
           confluenceStatus: summary.confluenceStatus,
-          confluencePage: summary.confluencePage ?? null
+          ...(summary.confluencePage ? { confluencePage: summary.confluencePage } : {})
         }
       }
     ]
