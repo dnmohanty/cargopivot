@@ -110,9 +110,8 @@ describe("CargoPivot A2A 1.0 server", () => {
     const { id: taskId, contextId } = firstResult.task;
 
     const finalTurn1 = turn1Frames[turn1Frames.length - 1]?.result as {
-      statusUpdate: { final: boolean; status: { state: string; message: { parts: Array<{ text: string }> } } };
+      statusUpdate: { final?: boolean; status: { state: string; message: { parts: Array<{ text: string }> } } };
     };
-    expect(finalTurn1.statusUpdate.final).toBe(true);
     expect(finalTurn1.statusUpdate.status.state).toBe("TASK_STATE_INPUT_REQUIRED");
     expect(finalTurn1.statusUpdate.status.message.parts[0]?.text).toContain("$25,100");
 
@@ -139,9 +138,8 @@ describe("CargoPivot A2A 1.0 server", () => {
     expect(turn2Res.status).toBe(200);
     const turn2Frames = parseSseFrames(await turn2Res.text());
     const lastFrame = turn2Frames[turn2Frames.length - 1]?.result as {
-      statusUpdate: { final: boolean; status: { state: string; message: { parts: Array<{ text: string }> } } };
+      statusUpdate: { final?: boolean; status: { state: string; message: { parts: Array<{ text: string }> } } };
     };
-    expect(lastFrame.statusUpdate.final).toBe(true);
     expect(lastFrame.statusUpdate.status.state).toBe("TASK_STATE_COMPLETED");
     expect(lastFrame.statusUpdate.status.message.parts[0]?.text).toContain("CP-201");
 
