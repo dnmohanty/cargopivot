@@ -301,14 +301,6 @@ async function runApprovalTurn(
   const artifact = buildExecutionArtifact(execution);
   ctx.store.appendArtifact(record, artifact);
 
-  if (sink) {
-    await emitArtifactUpdate(sink, rpcId, {
-      taskId: record.taskId,
-      contextId: record.contextId,
-      artifact
-    });
-  }
-
   const doneMsg = makeAgentMessage(
     record.contextId,
     record.taskId,
