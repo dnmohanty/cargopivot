@@ -4,7 +4,7 @@ RUN corepack enable && corepack prepare pnpm@latest --activate
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json ./
 COPY packages/solver ./packages/solver
 COPY apps/a2a-server ./apps/a2a-server
-RUN pnpm install --frozen-lockfile --ignore-scripts --filter @cargopivot/solver --filter @cargopivot/a2a-server
+RUN pnpm install --no-frozen-lockfile --ignore-scripts --filter @cargopivot/solver --filter @cargopivot/a2a-server
 RUN pnpm --filter @cargopivot/solver build && pnpm --filter @cargopivot/a2a-server build
 
 FROM node:22-alpine AS runner
