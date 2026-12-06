@@ -20,7 +20,7 @@ export function makeAgentMessage(
     messageId: crypto.randomUUID(),
     contextId,
     taskId,
-    parts: [{ kind: "text", text }]
+    parts: [{ text }]
   };
 }
 
@@ -45,7 +45,7 @@ export async function emitStatusUpdate(
     taskId: string;
     contextId: string;
     state: TaskState;
-    final: boolean;
+    final?: boolean;
     message?: A2AMessage;
   }
 ): Promise<void> {
@@ -57,7 +57,6 @@ export async function emitStatusUpdate(
         statusUpdate: {
           taskId: params.taskId,
           contextId: params.contextId,
-          final: params.final,
           status: {
             state: params.state,
             timestamp: new Date().toISOString(),

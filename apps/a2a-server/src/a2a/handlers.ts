@@ -100,7 +100,7 @@ function buildExecutionArtifact(summary: ExecutionSummary): A2AArtifact {
     description: `Executed recovery plan Option ${summary.approvedOptionLabel}`,
     parts: [
       {
-        kind: "data",
+         
         data: {
           idempotencyKey: summary.idempotencyKey,
           decisionHash: summary.decisionHash,
@@ -339,7 +339,7 @@ export async function handleMessageTurn(
     role: "ROLE_USER",
     messageId: req.params?.message?.messageId ?? crypto.randomUUID(),
     contextId,
-    parts: [{ kind: "text", text: userText || "Analyze disruption" }]
+    parts: [{ text: userText || "Analyze disruption" }]
   };
 
   const existingActive = incomingContextId
