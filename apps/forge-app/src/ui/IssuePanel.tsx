@@ -122,6 +122,7 @@ interface AnalysisResponse {
 }
 
 interface ApprovalResponse extends AnalysisResponse {
+  lockedDecision: LockedDecisionRecord;
   execution: {
     reusedExisting: boolean;
     confluenceStatus: string;
@@ -249,10 +250,11 @@ const App = () => {
       });
       setAnalysis(result);
       setLocked(result.lockedDecision);
+      const decision = result.lockedDecision;
       setNotice(
         result.execution.reusedExisting
-          ? `Idempotency guard matched existing execution for Option ${result.lockedDecision.optionLabel} (zero duplicate subtasks created).`
-          : `Executed Option ${result.lockedDecision.optionLabel}: created ${result.lockedDecision.createdSubtasks.length} recovery work item(s) and locked SHA-256 hash.`
+          ? `Idempotency guard matched existing execution for Option ${decision.optionLabel} (zero duplicate subtasks created).`
+          : `Executed Option ${decision.optionLabel}: created ${decision.createdSubtasks.length} recovery work item(s) and locked SHA-256 hash.`
       );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Execution failed");
@@ -371,7 +373,6 @@ const App = () => {
           appearance="primary"
           onClick={() => void handleAnalyze()}
           isDisabled={isBusy}
-          isLoading={busyAction === "analyze"}
         >
           Run Reroute Analysis
         </Button>
@@ -379,7 +380,6 @@ const App = () => {
           appearance="default"
           onClick={() => void handleSeedDemo()}
           isDisabled={isBusy}
-          isLoading={busyAction === "seed"}
         >
           Seed Rotterdam Port Hold Scenario
         </Button>
@@ -388,17 +388,20 @@ const App = () => {
             appearance="subtle"
             onClick={() => void handleResetDemo()}
             isDisabled={isBusy}
-            isLoading={busyAction === "reset"}
           >
             Reset Demo
           </Button>
         ) : null}
       </Inline>
 
-      {busyAction === "init" ? (
+      {isBusy ? (
         <Inline space="space.100" alignBlock="center">
           <Spinner size="small" />
-          <Text>Loading disruption context and Pareto frontier...</Text>
+          <Text>
+            {busyAction === "init"
+              ? "Loading disruption context and Pareto frontier..."
+              : "Processing CargoPivot operation..."}
+          </Text>
         </Inline>
       ) : null}
 
@@ -434,7 +437,7 @@ const App = () => {
       ) : null}
 
       {locked ? (
-        <SectionMessage title={`Approved & Locked — Option ${locked.optionLabel}`} appearance="confirmation">
+        <SectionMessage title={`Approved & Locked — Option ${locked.optionLabel}`} appearance="success">
           <Stack space="space.100">
             <Text>
               <Strong>Plan:</Strong> {locked.planTitle} | <Strong>Net Savings vs Hold:</Strong>{" "}
@@ -458,7 +461,6 @@ const App = () => {
                 appearance="subtle"
                 onClick={() => void handleUnlock()}
                 isDisabled={isBusy}
-                isLoading={busyAction === "unlock"}
               >
                 Unlock for Re-Simulation
               </Button>
@@ -501,7 +503,6 @@ const App = () => {
                 appearance={plan.id === analysis.solved.recommendedPlanId ? "primary" : "default"}
                 onClick={() => void handleApprove(plan)}
                 isDisabled={isBusy || locked !== null}
-                isLoading={busyAction === `approve-${plan.id}`}
               >
                 Approve & Execute Option {plan.optionLabel ?? "-"}
               </Button>
@@ -517,7 +518,6 @@ const App = () => {
                 appearance="subtle"
                 onClick={() => void handleSimulateRate(44000, "2x Air Rate ($440/u)")}
                 isDisabled={isBusy}
-                isLoading={busyAction === "rate"}
               >
                 Simulate 2x Air Rate ($440/u)
               </Button>
@@ -525,7 +525,6 @@ const App = () => {
                 appearance="subtle"
                 onClick={() => void handleSimulateRate(22000, "Default Air Rate ($220/u)")}
                 isDisabled={isBusy}
-                isLoading={busyAction === "rate"}
               >
                 Restore $220/u Air Rate
               </Button>

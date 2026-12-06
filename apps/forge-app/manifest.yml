@@ -54,7 +54,7 @@ modules:
 
 remotes:
   - key: cargopivot-remote
-    baseUrl: https://cargopivot-a2a.fly.dev
+    baseUrl: https://cargopivot-a2a.onrender.com
     operations:
       - compute
       - fetch
