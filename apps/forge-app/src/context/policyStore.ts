@@ -22,6 +22,8 @@ export interface DemoSeedState {
   confluencePageIds: string[];
   policyStorage: "CONFLUENCE" | "KVS_FALLBACK";
   seededAt: string;
+  scenarioLabel?: string;
+  allSeededIssueKeys?: string[];
 }
 
 export interface LockedDecisionRecord {

@@ -1,7 +1,11 @@
 import Resolver from "@forge/resolver";
 import { solveReroutePlans } from "@cargopivot/solver";
 import { executeForgeRecoveryPlan } from "./actions/executor";
-import { resetRotterdamScenario, seedRotterdamScenario } from "./actions/seeder";
+import {
+  resetRotterdamScenario,
+  seedDemoScenarioByType,
+  type DemoScenarioId
+} from "./actions/seeder";
 import {
   clearLockedDecision,
   getDemoSeedState,
@@ -51,7 +55,10 @@ resolver.define("getPanelState", async (req) => {
 
 resolver.define("seedDemoScenario", async (req) => {
   const ctx = (req.context ?? {}) as ForgeResolverContext;
-  const payload = (req.payload ?? {}) as { projectKey?: string };
+  const payload = (req.payload ?? {}) as {
+    projectKey?: string;
+    scenario?: DemoScenarioId;
+  };
   const projectKey =
     payload.projectKey ??
     ctx.extension?.project?.key ??
@@ -62,7 +69,9 @@ resolver.define("seedDemoScenario", async (req) => {
     throw new Error("Could not determine Jira project key for demo seeding");
   }
 
-  return seedRotterdamScenario(projectKey);
+  const scenario: DemoScenarioId =
+    payload.scenario === "tradeoff" ? "tradeoff" : "rotterdam";
+  return seedDemoScenarioByType(projectKey, scenario);
 });
 
 resolver.define("resetDemoScenario", async () => {

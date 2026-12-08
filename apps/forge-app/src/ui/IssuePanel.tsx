@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import ForgeReconciler, {
+  Box,
   Button,
   DynamicTable,
   Heading,
@@ -9,7 +10,8 @@ import ForgeReconciler, {
   Spinner,
   Stack,
   Strong,
-  Text
+  Text,
+  xcss
 } from "@forge/react";
 import { invoke } from "@forge/bridge";
 
@@ -59,6 +61,7 @@ interface SolverResult {
   containerId: string;
   evaluatedCandidates: number;
   prunedDominated: number;
+  baselineHoldPlan?: ReroutePlan;
   recommendedPlanId: string;
   topOptions: ReroutePlan[];
   citations: PolicyCitation[];
@@ -91,6 +94,7 @@ interface DemoSeedState {
   confluencePageIds: string[];
   policyStorage: "CONFLUENCE" | "KVS_FALLBACK";
   seededAt: string;
+  scenarioLabel?: string;
 }
 
 interface LockedDecisionRecord {
@@ -130,6 +134,24 @@ interface ApprovalResponse extends AnalysisResponse {
   };
 }
 
+const kpiCardStyle = xcss({
+  backgroundColor: "elevation.surface.sunken",
+  borderColor: "color.border",
+  borderStyle: "solid",
+  borderWidth: "border.width",
+  borderRadius: "radius.small",
+  padding: "space.150"
+});
+
+const rationaleCardStyle = xcss({
+  backgroundColor: "elevation.surface.sunken",
+  borderColor: "color.border",
+  borderStyle: "solid",
+  borderWidth: "border.width",
+  borderRadius: "radius.small",
+  padding: "space.150"
+});
+
 function formatUsd(cents: number): string {
   const negative = cents < 0;
   const abs = Math.abs(Math.round(cents));
@@ -138,6 +160,61 @@ function formatUsd(cents: number): string {
   const formattedDollars = dollars.toLocaleString("en-US");
   const suffix = rem === 0 ? "" : `.${rem.toString().padStart(2, "0")}`;
   return `${negative ? "-" : ""}$${formattedDollars}${suffix}`;
+}
+
+function compactPlanLabel(plan: ReroutePlan): string {
+  if (plan.legs.length === 1) {
+    const leg = plan.legs[0];
+    if (!leg) {
+      return plan.title;
+    }
+    if (leg.mode === "HOLD") {
+      return `Hold (${leg.units}u, Day +${leg.arrivalDay})`;
+    }
+    if (leg.mode === "AIR") {
+      return `Full Air (${leg.units}u, Day +${leg.arrivalDay})`;
+    }
+    return `Antwerp + Rail (${leg.units}u, Day +${leg.arrivalDay})`;
+  }
+  const summary = plan.legs
+    .map((leg) => {
+      const shortMode =
+        leg.mode === "AIR"
+          ? "Air"
+          : leg.mode === "HOLD"
+            ? "Hold"
+            : "Antwerp Rail";
+      return `${leg.units}u ${shortMode}`;
+    })
+    .join(" + ");
+  return `Split: ${summary}`;
+}
+
+function buildOptionRationale(
+  plan: ReroutePlan,
+  recommended: ReroutePlan | undefined
+): string {
+  const riskTotal = plan.slaPenaltyCents + plan.downtimeCostCents;
+  const costDeltaVsBest = recommended
+    ? plan.totalExposureCents - recommended.totalExposureCents
+    : 0;
+
+  if (plan.strategyTag === "BASELINE_HOLD") {
+    return `Zero upfront freight spend, but incurs ${formatUsd(riskTotal)} in SLA penalties and downtime (+${plan.maxLateDays}d late).`;
+  }
+
+  if (plan.id === recommended?.id) {
+    if (plan.maxLateDays === 0) {
+      return `Lowest total exposure and meets every downstream deadline on time, saving ${formatUsd(plan.netSavingsVsHoldCents)} vs. holding.`;
+    }
+    return `Lowest total exposure (saves ${formatUsd(plan.netSavingsVsHoldCents)} vs. hold), accepting a +${plan.maxLateDays}d slip to avoid high emergency air spend.`;
+  }
+
+  if (plan.strategyTag === "ZERO_DELAY" || plan.maxLateDays === 0) {
+    return `Eliminates all SLA breaches and factory downtime (On Time) at ${formatUsd(costDeltaVsBest)} higher total cost than Option ${recommended?.optionLabel ?? "A"}.`;
+  }
+
+  return `Reduces upfront cash outlay to ${formatUsd(plan.cashOutlayCents)}, trading +${plan.maxLateDays}d delay (${formatUsd(costDeltaVsBest)} higher total exposure than Option ${recommended?.optionLabel ?? "A"}).`;
 }
 
 const App = () => {
@@ -163,7 +240,9 @@ const App = () => {
         setLocked(computed.lockedDecision);
       }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Failed to initialize CargoPivot panel");
+      setErrorMsg(
+        err instanceof Error ? err.message : "Failed to initialize CargoPivot panel"
+      );
     } finally {
       setBusyAction(null);
     }
@@ -193,19 +272,18 @@ const App = () => {
     }
   };
 
-  const handleSeedDemo = async () => {
-    setBusyAction("seed");
+  const handleSeedDemo = async (scenario: "rotterdam" | "tradeoff") => {
+    setBusyAction(`seed-${scenario}`);
     setErrorMsg(null);
     setNotice(null);
     try {
       const seeded = await invoke<DemoSeedState>("seedDemoScenario", {
-        projectKey: panelState?.projectKey
+        projectKey: panelState?.projectKey,
+        scenario
       });
-      setPanelState((prev) =>
-        prev ? { ...prev, seedState: seeded } : prev
-      );
+      setPanelState((prev) => (prev ? { ...prev, seedState: seeded } : prev));
       setNotice(
-        `Seeded Rotterdam Port Hold scenario! Open disruption ticket ${seeded.disruptionIssueKey} (linked to ${seeded.dependencyIssueKeys.join(", ")}) and assign to @CargoPivot or click Run Reroute Analysis.`
+        `Seeded ${seeded.scenarioLabel ?? scenario}! Open disruption ticket ${seeded.disruptionIssueKey} (linked to ${seeded.dependencyIssueKeys.join(", ")}) and click Run Reroute Analysis.`
       );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Seeding failed");
@@ -305,70 +383,111 @@ const App = () => {
 
   const isBusy = busyAction !== null;
 
+  const recommendedPlan = analysis?.solved.topOptions.find(
+    (p) => p.id === analysis.solved.recommendedPlanId
+  ) ?? analysis?.solved.topOptions[0];
+
+  const baselineHold =
+    analysis?.solved.baselineHoldPlan ??
+    analysis?.solved.topOptions.find((p) => p.strategyTag === "BASELINE_HOLD");
+
+  const hasTradeoff = Boolean(
+    recommendedPlan &&
+      recommendedPlan.maxLateDays > 0 &&
+      analysis?.solved.topOptions.some((p) => p.maxLateDays === 0)
+  );
+
   const dependencyRows = (analysis?.context.disruption.dependencies ?? []).map((dep) => ({
     key: dep.issueKey,
     cells: [
-      { key: "key", content: <Strong>{dep.issueKey}</Strong> },
-      { key: "title", content: dep.title },
-      { key: "units", content: `${dep.unitsRequired}u` },
-      { key: "due", content: `Day +${dep.dueInDays}` },
+      {
+        key: "dep",
+        content: (
+          <Stack space="space.050">
+            <Strong>{dep.issueKey}</Strong>
+            <Text>{dep.title}</Text>
+          </Stack>
+        )
+      },
+      { key: "cargo", content: `${dep.unitsRequired}u · Day +${dep.dueInDays}` },
       { key: "tier", content: <Lozenge appearance="inprogress">{dep.slaTierId}</Lozenge> },
-      { key: "downtime", content: `${formatUsd(dep.dailyDowntimeCents)}/day` }
+      { key: "downtime", content: `${formatUsd(dep.dailyDowntimeCents)}/d` }
     ]
   }));
 
   const optionRows = (analysis?.solved.topOptions ?? []).map((plan) => {
     const isRecommended = plan.id === analysis?.solved.recommendedPlanId;
+    const isZeroDelayAlt = !isRecommended && plan.strategyTag === "ZERO_DELAY";
     const riskTotal = plan.slaPenaltyCents + plan.downtimeCostCents;
     return {
       key: plan.id,
       cells: [
         {
-          key: "opt",
+          key: "plan",
           content: (
-            <Inline space="space.050" alignBlock="center">
-              <Strong>Option {plan.optionLabel ?? "-"}</Strong>
-              {isRecommended ? <Lozenge appearance="success">Best</Lozenge> : null}
-            </Inline>
+            <Stack space="space.050">
+              <Inline space="space.050" alignBlock="center">
+                <Strong>Option {plan.optionLabel ?? "-"}</Strong>
+                {isRecommended ? <Lozenge appearance="success">Best Cost</Lozenge> : null}
+                {isZeroDelayAlt ? <Lozenge appearance="inprogress">Zero Delay</Lozenge> : null}
+              </Inline>
+              <Text>{compactPlanLabel(plan)}</Text>
+            </Stack>
           )
         },
-        { key: "strategy", content: plan.title },
         { key: "cash", content: formatUsd(plan.cashOutlayCents) },
         { key: "risk", content: formatUsd(riskTotal) },
-        { key: "exposure", content: <Strong>{formatUsd(plan.totalExposureCents)}</Strong> },
         {
-          key: "delay",
+          key: "total",
+          content: (
+            <Stack space="space.050">
+              <Strong>{formatUsd(plan.totalExposureCents)}</Strong>
+              <Text>
+                {plan.netSavingsVsHoldCents > 0
+                  ? `Saves ${formatUsd(plan.netSavingsVsHoldCents)}`
+                  : "Baseline"}
+              </Text>
+            </Stack>
+          )
+        },
+        {
+          key: "eta",
           content:
             plan.maxLateDays === 0 ? (
               <Lozenge appearance="success">On Time</Lozenge>
             ) : (
-              <Lozenge appearance="removed">+{plan.maxLateDays}d late</Lozenge>
+              <Lozenge appearance={plan.maxLateDays <= 2 ? "moved" : "removed"}>
+                +{plan.maxLateDays}d late
+              </Lozenge>
             )
-        },
-        { key: "savings", content: <Strong>{formatUsd(plan.netSavingsVsHoldCents)}</Strong> }
+        }
       ]
     };
   });
 
   return (
     <Stack space="space.200">
-      <Inline spread="space-between" alignBlock="center">
+      <Inline spread="space-between" alignBlock="center" shouldWrap>
         <Heading as="h3">CargoPivot Reroute Console</Heading>
-        <Inline space="space.100" alignBlock="center">
+        <Inline space="space.100" alignBlock="center" shouldWrap>
           {analysis ? (
             <Lozenge appearance={analysis.context.badgeTone}>
               {analysis.context.badgeLabel}
             </Lozenge>
           ) : null}
           {analysis ? (
-            <Lozenge appearance={analysis.context.policySource === "CONFLUENCE" ? "success" : "default"}>
+            <Lozenge
+              appearance={
+                analysis.context.policySource === "CONFLUENCE" ? "success" : "default"
+              }
+            >
               Policy: {analysis.context.policySource === "CONFLUENCE" ? "Confluence Live" : "KVS Editable"}
             </Lozenge>
           ) : null}
         </Inline>
       </Inline>
 
-      <Inline space="space.100">
+      <Inline space="space.100" shouldWrap>
         <Button
           appearance="primary"
           onClick={() => void handleAnalyze()}
@@ -378,10 +497,17 @@ const App = () => {
         </Button>
         <Button
           appearance="default"
-          onClick={() => void handleSeedDemo()}
+          onClick={() => void handleSeedDemo("rotterdam")}
           isDisabled={isBusy}
         >
-          Seed Rotterdam Port Hold Scenario
+          Seed Rotterdam Split Scenario
+        </Button>
+        <Button
+          appearance="default"
+          onClick={() => void handleSeedDemo("tradeoff")}
+          isDisabled={isBusy}
+        >
+          Seed Cost-vs-Delay Trade-Off
         </Button>
         {panelState?.seedState?.seeded ? (
           <Button
@@ -420,24 +546,28 @@ const App = () => {
       {!panelState?.seedState?.seeded ? (
         <SectionMessage title="1-Click Judge Demo Setup" appearance="discovery">
           <Text>
-            Click "Seed Rotterdam Port Hold Scenario" above to automatically create a live
-            disruption ticket (Container MSKU-4920, 120 units delayed 9 days), 2 linked downstream
-            factory tasks, and 3 carrier/SLA policy tables. Then assign the ticket to @CargoPivot
-            or click Run Reroute Analysis.
+            Seed the Rotterdam Split scenario (MSKU-4920, clear split-routing win) or the
+            Cost-vs-Delay Trade-Off scenario (CMAU-7812, cheapest cost vs. zero-delay executive
+            decision). Each creates a live disruption ticket, 2 linked downstream factory tasks,
+            and 3 carrier/SLA policy tables.
           </Text>
         </SectionMessage>
       ) : panelState.seedState.disruptionIssueKey !== panelState.issueKey ? (
         <SectionMessage title="Seeded Disruption Ticket Ready" appearance="information">
           <Text>
-            Active Rotterdam scenario ticket: <Strong>{panelState.seedState.disruptionIssueKey}</Strong>{" "}
-            (linked dependencies: {panelState.seedState.dependencyIssueKeys.join(", ")}). Open that
-            ticket to assign @CargoPivot or approve reroute execution.
+            Latest seeded ticket: <Strong>{panelState.seedState.disruptionIssueKey}</Strong>
+            {panelState.seedState.scenarioLabel ? ` — ${panelState.seedState.scenarioLabel}` : ""}{" "}
+            (dependencies: {panelState.seedState.dependencyIssueKeys.join(", ")}). Open that
+            ticket to review options or approve execution.
           </Text>
         </SectionMessage>
       ) : null}
 
       {locked ? (
-        <SectionMessage title={`Approved & Locked — Option ${locked.optionLabel}`} appearance="success">
+        <SectionMessage
+          title={`Approved & Locked — Option ${locked.optionLabel}`}
+          appearance="success"
+        >
           <Stack space="space.100">
             <Text>
               <Strong>Plan:</Strong> {locked.planTitle} | <Strong>Net Savings vs Hold:</Strong>{" "}
@@ -469,38 +599,110 @@ const App = () => {
         </SectionMessage>
       ) : null}
 
-      {analysis ? (
+      {analysis && recommendedPlan ? (
         <Stack space="space.200">
+          <Inline space="space.150" shouldWrap>
+            <Box xcss={kpiCardStyle}>
+              <Stack space="space.050">
+                <Text>Recommended Plan</Text>
+                <Inline space="space.050" alignBlock="center">
+                  <Heading as="h4">Option {recommendedPlan.optionLabel ?? "A"}</Heading>
+                  <Lozenge appearance="success">
+                    {formatUsd(recommendedPlan.totalExposureCents)}
+                  </Lozenge>
+                </Inline>
+                <Text>{compactPlanLabel(recommendedPlan)}</Text>
+              </Stack>
+            </Box>
+
+            <Box xcss={kpiCardStyle}>
+              <Stack space="space.050">
+                <Text>Projected Savings vs. Hold</Text>
+                <Heading as="h4">
+                  {formatUsd(recommendedPlan.netSavingsVsHoldCents)}
+                </Heading>
+                <Text>
+                  vs. {formatUsd(baselineHold?.totalExposureCents ?? recommendedPlan.totalExposureCents)}{" "}
+                  hold exposure
+                </Text>
+              </Stack>
+            </Box>
+
+            <Box xcss={kpiCardStyle}>
+              <Stack space="space.050">
+                <Text>Delivery & Frontier Impact</Text>
+                <Inline space="space.050" alignBlock="center">
+                  <Lozenge
+                    appearance={
+                      recommendedPlan.maxLateDays === 0
+                        ? "success"
+                        : recommendedPlan.maxLateDays <= 2
+                          ? "moved"
+                          : "removed"
+                    }
+                  >
+                    {recommendedPlan.maxLateDays === 0
+                      ? "On Time (0d late)"
+                      : `+${recommendedPlan.maxLateDays}d late`}
+                  </Lozenge>
+                </Inline>
+                <Text>
+                  {analysis.solved.evaluatedCandidates} evaluated · {analysis.solved.prunedDominated} pruned
+                </Text>
+              </Stack>
+            </Box>
+          </Inline>
+
+          {hasTradeoff ? (
+            <SectionMessage title="Executive Trade-Off Detected" appearance="warning">
+              <Text>
+                No single route wins on both cost and speed: Option {recommendedPlan.optionLabel} minimizes
+                total cost but accepts a +{recommendedPlan.maxLateDays}d slip, while the Zero-Delay option
+                protects every SLA at a higher freight premium. Select the option matching your risk tolerance.
+              </Text>
+            </SectionMessage>
+          ) : null}
+
           <Text>
-            <Strong>Container:</Strong> {analysis.context.disruption.containerId} |{" "}
-            <Strong>Cargo:</Strong> {analysis.context.disruption.totalUnits} units delayed{" "}
-            {analysis.context.disruption.delayDays} days at {analysis.context.disruption.blockedPort} |{" "}
-            <Strong>Graph Nodes Traversed:</Strong> {analysis.context.graphNodesTraversed} |{" "}
-            <Strong>Plans Evaluated:</Strong> {analysis.solved.evaluatedCandidates} (pruned{" "}
-            {analysis.solved.prunedDominated} dominated)
+            <Strong>Container:</Strong> {analysis.context.disruption.containerId} ·{" "}
+            <Strong>Cargo:</Strong> {analysis.context.disruption.totalUnits}u delayed{" "}
+            {analysis.context.disruption.delayDays}d at {analysis.context.disruption.blockedPort} ·{" "}
+            <Strong>Graph Nodes:</Strong> {analysis.context.graphNodesTraversed}
           </Text>
 
           <Heading as="h4">Pareto-Optimal Reroute Options</Heading>
           <DynamicTable
             head={{
               cells: [
-                { key: "opt", content: "Option" },
-                { key: "strategy", content: "Strategy" },
-                { key: "cash", content: "Cash Outlay" },
-                { key: "risk", content: "SLA + Downtime" },
-                { key: "exposure", content: "Total Exposure" },
-                { key: "delay", content: "Delivery" },
-                { key: "savings", content: "Net Savings" }
+                { key: "plan", content: "Plan" },
+                { key: "cash", content: "Freight" },
+                { key: "risk", content: "Risk" },
+                { key: "total", content: "Total" },
+                { key: "eta", content: "ETA" }
               ]
             }}
             rows={optionRows}
           />
 
-          <Inline space="space.100">
+          <Box xcss={rationaleCardStyle}>
+            <Stack space="space.075">
+              <Strong>Why These Options Made the Frontier</Strong>
+              {analysis.solved.topOptions.map((plan) => (
+                <Text key={`why-${plan.id}`}>
+                  <Strong>Option {plan.optionLabel ?? "-"}:</Strong>{" "}
+                  {buildOptionRationale(plan, recommendedPlan)}
+                </Text>
+              ))}
+            </Stack>
+          </Box>
+
+          <Inline space="space.100" shouldWrap>
             {analysis.solved.topOptions.map((plan) => (
               <Button
                 key={plan.id}
-                appearance={plan.id === analysis.solved.recommendedPlanId ? "primary" : "default"}
+                appearance={
+                  plan.id === analysis.solved.recommendedPlanId ? "primary" : "default"
+                }
                 onClick={() => void handleApprove(plan)}
                 isDisabled={isBusy || locked !== null}
               >
@@ -510,7 +712,7 @@ const App = () => {
           </Inline>
 
           {analysis.context.policySource === "KVS_FALLBACK" ? (
-            <Inline space="space.100" alignBlock="center">
+            <Inline space="space.100" alignBlock="center" shouldWrap>
               <Text>
                 <Strong>Live Rate Sensitivity Test:</Strong>
               </Text>
@@ -529,18 +731,21 @@ const App = () => {
                 Restore $220/u Air Rate
               </Button>
             </Inline>
-          ) : null}
+          ) : (
+            <Text>
+              <Strong>Live Policy Tip:</Strong> Edit any dollar value on the linked Confluence
+              Carrier Rate Card and click <Strong>Run Reroute Analysis</Strong> to recalculate live.
+            </Text>
+          )}
 
           <Heading as="h4">Downstream Blast Radius</Heading>
           <DynamicTable
             head={{
               cells: [
-                { key: "key", content: "Issue" },
-                { key: "title", content: "Downstream Dependency" },
-                { key: "units", content: "Units" },
-                { key: "due", content: "Deadline" },
-                { key: "tier", content: "SLA Tier" },
-                { key: "downtime", content: "Downtime Cost" }
+                { key: "dep", content: "Downstream Dependency" },
+                { key: "cargo", content: "Demand" },
+                { key: "tier", content: "SLA" },
+                { key: "downtime", content: "Downtime" }
               ]
             }}
             rows={dependencyRows}

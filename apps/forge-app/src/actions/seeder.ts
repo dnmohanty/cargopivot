@@ -292,70 +292,150 @@ async function seedConfluencePolicyPages(
   }
 }
 
-export async function seedRotterdamScenario(
-  projectKey: string
+export type DemoScenarioId = "rotterdam" | "tradeoff";
+
+interface ScenarioSpec {
+  id: DemoScenarioId;
+  label: string;
+  disruptionSummary: string;
+  disruptionDescription: string[];
+  dependencies: Array<{
+    summary: string;
+    description: string[];
+  }>;
+}
+
+const SCENARIO_SPECS: Record<DemoScenarioId, ScenarioSpec> = {
+  rotterdam: {
+    id: "rotterdam",
+    label: "Rotterdam Split-Route Win (MSKU-4920)",
+    disruptionSummary:
+      "Container MSKU-4920 held pre-loading at Rotterdam Consolidation Hub — 120 brake-controller units delayed 9 days",
+    disruptionDescription: [
+      "Origin: Shanghai (CNSHA)",
+      "Blocked Port: Rotterdam (NLRTM)",
+      "Unit Value: $250",
+      "Cargo: 120 brake-controller units delayed 9 days at the Rotterdam consolidation hub prior to feeder vessel loading (customs inspection backlog; cargo remains splittable before stowage).",
+      "Assign this ticket to @CargoPivot or click Run Reroute Analysis in the CargoPivot Reroute Console."
+    ],
+    dependencies: [
+      {
+        summary: "Factory Line 2 Brake Assembly — 30 units due Day +4",
+        description: [
+          "Required: 30 units",
+          "Due in 4 days",
+          "Downtime: $4,000 per day",
+          "SLA Tier: OEM-CRITICAL"
+        ]
+      },
+      {
+        summary: "OEM Batch Delivery — 90 units due Day +7",
+        description: [
+          "Required: 90 units",
+          "Due in 7 days",
+          "Downtime: $1,500 per day",
+          "SLA Tier: OEM-STANDARD"
+        ]
+      }
+    ]
+  },
+  tradeoff: {
+    id: "tradeoff",
+    label: "Cost vs. Delay Pareto Trade-Off (CMAU-7812)",
+    disruptionSummary:
+      "Container CMAU-7812 held pre-loading at Rotterdam Consolidation Hub — 100 units delayed 9 days",
+    disruptionDescription: [
+      "Origin: Shenzhen (CNSZX)",
+      "Blocked Port: Rotterdam (NLRTM)",
+      "Unit Value: $320",
+      "Cargo: 100 units (EV power inverters) delayed 9 days at the Rotterdam consolidation hub prior to feeder loading due to customs documentation audit.",
+      "Assign this ticket to @CargoPivot or click Run Reroute Analysis to compare cheapest total cost (+2d slip) vs. zero-delay air split."
+    ],
+    dependencies: [
+      {
+        summary: "EV Inverter Line 1 Assembly — 50 units due Day +4",
+        description: [
+          "Required: 50 units",
+          "Due in 4 days",
+          "Downtime: $2,500 per day",
+          "SLA Tier: OEM-CRITICAL"
+        ]
+      },
+      {
+        summary: "EU Distribution Hub Restock — 50 units due Day +7",
+        description: [
+          "Required: 50 units",
+          "Due in 7 days",
+          "Downtime: $1,000 per day",
+          "SLA Tier: OEM-STANDARD"
+        ]
+      }
+    ]
+  }
+};
+
+export async function seedDemoScenarioByType(
+  projectKey: string,
+  scenario: DemoScenarioId = "rotterdam"
 ): Promise<DemoSeedState> {
+  const spec = SCENARIO_SPECS[scenario] ?? SCENARIO_SPECS.rotterdam;
   const issueTypeName = await resolveStandardIssueType(projectKey);
+  const existing = await getDemoSeedState();
 
   const disruptionKey = await createJiraIssue({
     projectKey,
     issueTypeName,
-    summary:
-      "Container MSKU-4920 held at Rotterdam Customs — 120 brake-controller units delayed 9 days",
-    descriptionParagraphs: [
-      "Origin: Shanghai (CNSHA)",
-      "Blocked Port: Rotterdam (NLRTM)",
-      "Unit Value: $250",
-      "Cargo: 120 brake-controller units delayed 9 days due to customs inspection backlog.",
-      "Assign this ticket to @CargoPivot or click Run Reroute Analysis in the CargoPivot Reroute Console."
-    ],
-    labels: ["cargopivot-demo", "freight-disruption"]
+    summary: spec.disruptionSummary,
+    descriptionParagraphs: spec.disruptionDescription,
+    labels: ["cargopivot-demo", "freight-disruption", `scenario-${spec.id}`]
   });
 
-  const line2Key = await createJiraIssue({
-    projectKey,
-    issueTypeName,
-    summary: "Factory Line 2 Brake Assembly — 30 units due Day +4",
-    descriptionParagraphs: [
-      "Required: 30 units",
-      "Due in 4 days",
-      "Downtime: $4,000 per day",
-      "SLA Tier: OEM-CRITICAL"
-    ],
-    labels: ["cargopivot-demo", "downstream-dependency"]
-  });
-
-  const oemKey = await createJiraIssue({
-    projectKey,
-    issueTypeName,
-    summary: "OEM Batch Delivery — 90 units due Day +7",
-    descriptionParagraphs: [
-      "Required: 90 units",
-      "Due in 7 days",
-      "Downtime: $1,500 per day",
-      "SLA Tier: OEM-STANDARD"
-    ],
-    labels: ["cargopivot-demo", "downstream-dependency"]
-  });
-
-  await linkJiraIssues(disruptionKey, line2Key);
-  await linkJiraIssues(disruptionKey, oemKey);
+  const dependencyKeys: string[] = [];
+  for (const dep of spec.dependencies) {
+    const depKey = await createJiraIssue({
+      projectKey,
+      issueTypeName,
+      summary: dep.summary,
+      descriptionParagraphs: dep.description,
+      labels: ["cargopivot-demo", "downstream-dependency", `scenario-${spec.id}`]
+    });
+    dependencyKeys.push(depKey);
+    await linkJiraIssues(disruptionKey, depKey);
+  }
 
   await seedDefaultKvsPolicies(9);
   const confluencePageIds = await seedConfluencePolicyPages(disruptionKey);
+
+  const priorKeys = existing
+    ? (existing.allSeededIssueKeys ?? [
+        existing.disruptionIssueKey,
+        ...existing.dependencyIssueKeys
+      ])
+    : [];
+  const allSeededIssueKeys = Array.from(
+    new Set([...priorKeys, disruptionKey, ...dependencyKeys])
+  );
 
   const state: DemoSeedState = {
     seeded: true,
     projectKey,
     disruptionIssueKey: disruptionKey,
-    dependencyIssueKeys: [line2Key, oemKey],
+    dependencyIssueKeys: dependencyKeys,
     confluencePageIds,
     policyStorage: confluencePageIds.length > 0 ? "CONFLUENCE" : "KVS_FALLBACK",
-    seededAt: new Date().toISOString()
+    seededAt: new Date().toISOString(),
+    scenarioLabel: spec.label,
+    allSeededIssueKeys
   };
 
   await saveDemoSeedState(state);
   return state;
+}
+
+export async function seedRotterdamScenario(
+  projectKey: string
+): Promise<DemoSeedState> {
+  return seedDemoScenarioByType(projectKey, "rotterdam");
 }
 
 export async function resetRotterdamScenario(): Promise<{
@@ -366,7 +446,14 @@ export async function resetRotterdamScenario(): Promise<{
   const deletedIssueKeys: string[] = [];
 
   if (existing) {
-    const allKeys = [existing.disruptionIssueKey, ...existing.dependencyIssueKeys];
+    const allKeys = Array.from(
+      new Set(
+        existing.allSeededIssueKeys ?? [
+          existing.disruptionIssueKey,
+          ...existing.dependencyIssueKeys
+        ]
+      )
+    );
     for (const key of allKeys) {
       await clearLockedDecision(key);
       try {
